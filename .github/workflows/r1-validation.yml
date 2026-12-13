@@ -8,7 +8,7 @@ on:
 
 jobs:
   r1:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       POSTGRES_PASSWORD: futurepath_ci_password
       POSTGRES_DB: futurepath
@@ -39,6 +39,17 @@ jobs:
           docker compose exec -T api alembic -c /app/alembic.ini current
       - name: Verify API health
         run: curl --fail --retry 10 --retry-all-errors --retry-delay 2 http://localhost:8000/health
+      - name: Verify frontend workspace routes
+        run: |
+          curl --fail --retry 10 --retry-all-errors --retry-delay 2 http://localhost:3000/welcome
+          curl --fail --retry 10 --retry-all-errors --retry-delay 2 http://localhost:3000/target-roles
+      - name: Install Playwright browser for UI acceptance
+        run: |
+          cd frontend
+          npm install --no-save playwright@1.52.0
+          npx playwright install --with-deps chromium
+      - name: Run browser-based R1 and R2 UI acceptance
+        run: node backend/tests/ui_smoke.cjs
       - name: Verify worker is ready
         run: |
           for attempt in $(seq 1 30); do
