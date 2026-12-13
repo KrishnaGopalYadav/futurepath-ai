@@ -58,6 +58,9 @@ def save_user_corrections(db: Session, user_id: UUID, payload: dict[str, Any]) -
         db.add(profile)
         db.flush()
     _set_model(profile, payload.get("profile") or {}, ("headline", "professional_summary", "current_location", "preferred_locations", "preferred_work_modes", "target_roles", "years_experience", "is_open_to_opportunities"))
+    # Any user edit invalidates the previous confirmation until explicitly reviewed again.
+    profile.is_user_confirmed = False
+    profile.confirmed_at = None
 
     specs = {
         "experiences": (Experience, ("company_name", "job_title", "employment_type", "location", "start_date", "end_date", "is_current", "description", "achievements")),
@@ -66,6 +69,9 @@ def save_user_corrections(db: Session, user_id: UUID, payload: dict[str, Any]) -
         "certifications": (Certification, ("name", "issuing_organization", "credential_id", "credential_url", "issue_date", "expiry_date", "does_not_expire")),
     }
     for key, (model_cls, fields) in specs.items():
+        # Partial profile edits must not erase structured resume evidence.
+        if key not in payload:
+            continue
         rows = payload.get(key) or []
         existing = {str(x.id): x for x in db.scalars(select(model_cls).where(model_cls.user_id == user_id)).all()}
         retained = set()
@@ -83,29 +89,30 @@ def save_user_corrections(db: Session, user_id: UUID, payload: dict[str, Any]) -
             if row_id not in retained:
                 db.delete(row)
 
-    existing_skills = {str(x.id): x for x in db.scalars(select(UserSkill).where(UserSkill.user_id == user_id)).all()}
-    retained_skills = set()
-    for item in payload.get("skills") or []:
-        if not isinstance(item, dict) or not str(item.get("name") or "").strip():
-            continue
-        row = existing_skills.get(str(item.get("id"))) if item.get("id") else None
-        normalized = " ".join(str(item["name"]).strip().lower().split())
-        skill = db.scalar(select(Skill).where(Skill.normalized_name == normalized))
-        if not skill:
-            skill = Skill(name=str(item["name"]).strip()[:120], normalized_name=normalized[:120], category=item.get("category"))
-            db.add(skill)
-            db.flush()
-        if row is None:
-            row = UserSkill(user_id=user_id, skill_id=skill.id)
-            db.add(row)
-        else:
-            row.skill_id = skill.id
-        _set_model(row, item, ("proficiency_level", "years_experience", "last_used_date", "evidence_notes"))
-        row.is_user_confirmed = False
-        retained_skills.add(str(row.id))
-    for row_id, row in existing_skills.items():
-        if row_id not in retained_skills:
-            db.delete(row)
+    if "skills" in payload:
+        existing_skills = {str(x.id): x for x in db.scalars(select(UserSkill).where(UserSkill.user_id == user_id)).all()}
+        retained_skills = set()
+        for item in payload.get("skills") or []:
+            if not isinstance(item, dict) or not str(item.get("name") or "").strip():
+                continue
+            row = existing_skills.get(str(item.get("id"))) if item.get("id") else None
+            normalized = " ".join(str(item["name"]).strip().lower().split())
+            skill = db.scalar(select(Skill).where(Skill.normalized_name == normalized))
+            if not skill:
+                skill = Skill(name=str(item["name"]).strip()[:120], normalized_name=normalized[:120], category=item.get("category"))
+                db.add(skill)
+                db.flush()
+            if row is None:
+                row = UserSkill(user_id=user_id, skill_id=skill.id)
+                db.add(row)
+            else:
+                row.skill_id = skill.id
+            _set_model(row, item, ("proficiency_level", "years_experience", "last_used_date", "evidence_notes"))
+            row.is_user_confirmed = False
+            retained_skills.add(str(row.id))
+        for row_id, row in existing_skills.items():
+            if row_id not in retained_skills:
+                db.delete(row)
     db.flush()
     return profile
 
