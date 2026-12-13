@@ -252,4 +252,6 @@ def logout(response: Response):
 
 
 from .r1_routes import router as r1_router
+from .r2_routes import router as r2_router
 app.include_router(r1_router)
+app.include_router(r2_router)
