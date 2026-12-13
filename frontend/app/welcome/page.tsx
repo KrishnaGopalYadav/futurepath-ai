@@ -113,7 +113,7 @@ export default function WelcomePage() {
     <div className="workspace-container">
       <header className="workspace-nav">
         <a className="workspace-brand" href="/" aria-label="FuturePath AI home"><span className="brand-mark"><span /></span><span>futurepath<span className="brand-ai">.ai</span></span></a>
-        <div className="nav-actions">{user && <span className="user-chip">{user.email ?? user.username}</span>}<button className="ghost-button" onClick={logout}>Sign out</button></div>
+        <div className="nav-actions">{user && <span className="user-chip">{user.email ?? user.username}</span>}<a className="ghost-button" href="/target-roles">Target role analysis</a><button className="ghost-button" onClick={logout}>Sign out</button></div>
       </header>
 
       {pageError && <section className="workspace-alert"><strong>We couldn't finish loading this workspace.</strong><span>{pageError}</span><button onClick={loadData}>Retry</button></section>}
