@@ -125,6 +125,20 @@ def main() -> None:
         assert first_profile["education"], first_profile
         assert first_profile["skills"], first_profile
 
+        # The workspace's profile form sends only the profile section; other extracted
+        # sections must remain intact when the user edits a headline or summary.
+        partial_save = client.put(
+            "/r1/career-profile",
+            json={"profile": {"headline": "Partial UI Edit"}},
+        )
+        assert partial_save.status_code == 200, partial_save.text
+        after_partial_save = client.get("/r1/career-profile")
+        after_partial_save.raise_for_status()
+        first_profile = after_partial_save.json()
+        assert first_profile["experiences"], first_profile
+        assert first_profile["education"], first_profile
+        assert first_profile["skills"], first_profile
+
         # Persist a user correction, then explicitly confirm it.
         corrected_headline = "User Confirmed Headline"
         update = client.put(
@@ -153,6 +167,27 @@ def main() -> None:
         assert confirmed.json()["confirmed"] is True
         assert confirmed.json()["profile"]["headline"] == corrected_headline
 
+        # Editing a confirmed profile must clear confirmation until the user confirms again.
+        revised_headline = "User Confirmed Headline - Revised"
+        correction_after_confirmation = client.put(
+            "/r1/career-profile",
+            json={
+                "profile": {**confirmed.json()["profile"], "headline": revised_headline},
+                "experiences": confirmed.json()["experiences"],
+                "education": confirmed.json()["education"],
+                "projects": confirmed.json()["projects"],
+                "certifications": confirmed.json()["certifications"],
+                "skills": confirmed.json()["skills"],
+            },
+        )
+        assert correction_after_confirmation.status_code == 200, correction_after_confirmation.text
+        assert correction_after_confirmation.json()["confirmed"] is False
+        unconfirmed = client.get("/r1/career-profile")
+        assert unconfirmed.status_code == 200
+        assert unconfirmed.json()["confirmed"] is False
+        reconfirm = client.post("/r1/career-profile/confirm")
+        assert reconfirm.status_code == 200 and reconfirm.json()["confirmed"] is True
+
         # A later resume must create new evidence without overwriting confirmed user data.
         second_resume = upload_resume(
             client,
@@ -162,7 +197,7 @@ def main() -> None:
         after_second_upload.raise_for_status()
         final_profile = after_second_upload.json()
         assert final_profile["confirmed"] is True
-        assert final_profile["profile"]["headline"] == corrected_headline
+        assert final_profile["profile"]["headline"] == revised_headline
         assert first_resume != second_resume
 
         print(
