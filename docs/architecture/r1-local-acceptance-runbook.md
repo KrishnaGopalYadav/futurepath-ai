@@ -42,8 +42,9 @@ If processing fails, inspect `docker compose logs --tail=200 api worker` and the
 1. Edit a profile field (for example, the headline or professional summary).
 2. Save the correction.
 3. Reload the profile and verify the corrected value persisted.
-4. Explicitly confirm the profile.
+4. Select **Confirm reviewed profile** in the career workspace.
 5. Reload again and verify the confirmed state and timestamp remain present.
+6. Edit and save a field after confirmation; verify the UI returns to the review-and-confirm state, then confirm again.
 
 Expected: corrections persist in PostgreSQL and confirmation is explicit and durable.
 
