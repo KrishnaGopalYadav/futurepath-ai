@@ -24,6 +24,8 @@ async function apiJson(path: string, init?: RequestInit) {
 export default function WelcomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile>({ is_open_to_opportunities: false });
+  const [confirmed, setConfirmed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [loading, setLoading] = useState(true);
@@ -41,6 +43,7 @@ export default function WelcomePage() {
       const [p, r] = await Promise.all([apiJson("/r1/career-profile"), apiJson("/resumes")]);
       const r1 = p as R1Response;
       setProfile(r1.profile ?? { is_open_to_opportunities: false });
+      setConfirmed(Boolean(r1.confirmed));
       setResumes(r);
       const entries = await Promise.all(r.map(async (resume: Resume) => {
         try { return [resume.id, await apiJson(`/resumes/${resume.id}/processing-job`)] as const; }
@@ -64,11 +67,26 @@ export default function WelcomePage() {
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setSaved(false);
     try {
-      await apiJson("/r1/career-profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ profile }) });
+      const result = await apiJson("/r1/career-profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ profile }) });
+      setConfirmed(Boolean(result.confirmed));
       setSaved(true);
       await loadData();
     } catch (error) { setPageError(error instanceof Error ? error.message : "Unable to save your profile."); }
     finally { setSaving(false); }
+  }
+
+  async function confirmProfile() {
+    setConfirming(true);
+    setPageError("");
+    try {
+      const result = await apiJson("/r1/career-profile/confirm", { method: "POST" });
+      setConfirmed(Boolean(result.confirmed));
+      await loadData();
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : "Unable to confirm your career profile.");
+    } finally {
+      setConfirming(false);
+    }
   }
 
   async function uploadResume(event: React.ChangeEvent<HTMLInputElement>) {
@@ -124,7 +142,7 @@ export default function WelcomePage() {
         </div>
 
         <section className="workspace-card profile-card">
-          <div className="card-top"><div><p className="card-kicker">03 · YOUR SOURCE OF TRUTH</p><h2>Career profile</h2><p className="card-copy">AI extraction is a starting point. You control what becomes part of your profile.</p></div><span className="confirmed-badge">USER CONTROLLED</span></div>
+          <div className="card-top"><div><p className="card-kicker">03 · YOUR SOURCE OF TRUTH</p><h2>Career profile</h2><p className="card-copy">AI extraction is a starting point. You control what becomes part of your profile.</p></div><span className="confirmed-badge">{confirmed ? "PROFILE CONFIRMED" : "REVIEW & CONFIRM"}</span></div>
           <form onSubmit={saveProfile} className="profile-form">
             <label>Headline<input value={profile.headline ?? ""} onChange={e => setProfile({ ...profile, headline: e.target.value })} placeholder="e.g. Backend Engineer | Python & Cloud" /></label>
             <label>Professional summary<textarea value={profile.professional_summary ?? ""} onChange={e => setProfile({ ...profile, professional_summary: e.target.value })} rows={5} placeholder="Summarize your experience, strengths and direction." /></label>
@@ -132,7 +150,13 @@ export default function WelcomePage() {
             <label>Target roles<input value={(profile.target_roles ?? []).join(", ")} onChange={e => setProfile({ ...profile, target_roles: e.target.value.split(",").map(v => v.trim()).filter(Boolean) })} placeholder="e.g. Backend Engineer, Platform Engineer" /></label>
             <label>Preferred work modes<input value={(profile.preferred_work_modes ?? []).join(", ")} onChange={e => setProfile({ ...profile, preferred_work_modes: e.target.value.split(",").map(v => v.trim()).filter(Boolean) })} placeholder="e.g. Remote, Hybrid" /></label>
             <label className="checkbox-row"><input type="checkbox" checked={profile.is_open_to_opportunities} onChange={e => setProfile({ ...profile, is_open_to_opportunities: e.target.checked })} /> Open to new opportunities</label>
-            <div className="save-row"><button className="save-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save career profile"}<span>→</span></button>{saved && <span className="saved-message">Saved successfully ✓</span>}</div>
+            <div className="save-row">
+              <button className="save-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save career profile"}<span>→</span></button>
+              {!confirmed
+                ? <button className="ghost-button" type="button" onClick={confirmProfile} disabled={confirming}>{confirming ? "Confirming…" : "Confirm reviewed profile"}</button>
+                : <span className="saved-message">Profile confirmed ✓</span>}
+              {saved && <span className="saved-message">Saved successfully ✓</span>}
+            </div>
           </form>
         </section>
       </>}
