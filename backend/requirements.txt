@@ -12,5 +12,7 @@ httpx==0.28.1
 email-validator==2.2.0
 itsdangerous==2.2.0
 pypdf==5.1.0
-celery[redis]==5.4.0
+celery[redis]==5.5.3
+kombu==5.5.2
 redis==5.2.1
+pytest==8.3.4
