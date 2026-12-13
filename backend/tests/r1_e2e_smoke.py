@@ -96,6 +96,12 @@ def main() -> None:
         health = client.get("/health")
         health.raise_for_status()
 
+        anonymous = httpx.Client(base_url=BASE_URL, timeout=20)
+        try:
+            assert anonymous.get("/r2/target-roles").status_code in {401, 403}
+        finally:
+            anonymous.close()
+
         registered = client.post(
             "/auth/register",
             json={"username": USERNAME, "email": EMAIL, "password": PASSWORD},
@@ -187,6 +193,63 @@ def main() -> None:
         assert unconfirmed.json()["confirmed"] is False
         reconfirm = client.post("/r1/career-profile/confirm")
         assert reconfirm.status_code == 200 and reconfirm.json()["confirmed"] is True
+
+        # R2 first vertical slice: target role -> JD requirements -> explainable assessment.
+        role_response = client.post(
+            "/r2/target-roles",
+            json={"title": "Senior QA Automation Engineer", "seniority": "Senior", "work_mode": "remote"},
+        )
+        assert role_response.status_code == 201, role_response.text
+        role_id = role_response.json()["id"]
+        role_list = client.get("/r2/target-roles")
+        assert role_list.status_code == 200 and any(item["id"] == role_id for item in role_list.json())
+        role_read = client.get(f"/r2/target-roles/{role_id}")
+        assert role_read.status_code == 200 and role_read.json()["title"] == "Senior QA Automation Engineer"
+        role_patch = client.patch(f"/r2/target-roles/{role_id}", json={"location": "Remote"})
+        assert role_patch.status_code == 200 and role_patch.json()["location"] == "Remote"
+        source_response = client.post(
+            f"/r2/target-roles/{role_id}/sources",
+            json={
+                "source_label": "CI acceptance job description",
+                "source_text": (
+                    "Requirements\n"
+                    "- Python and SQL are required\n"
+                    "- AWS knowledge is preferred\n"
+                    "- Playwright experience is preferred\n"
+                    "- Familiarity with proprietary internal platform Zeta"
+                ),
+            },
+        )
+        assert source_response.status_code == 201, source_response.text
+        assert source_response.json()["requirement_count"] == 5
+        assessment_response = client.post(f"/r2/target-roles/{role_id}/assessments")
+        assert assessment_response.status_code == 201, assessment_response.text
+        assessment = assessment_response.json()
+        classifications = [item["classification"] for item in assessment["matches"]]
+        assert classifications.count("strong") >= 2, assessment
+        assert "missing" in classifications, assessment
+        assert "adjacent" in classifications, assessment
+        assert "unknown" in classifications, assessment
+        assert assessment["source_content_hash"] == source_response.json()["content_hash"]
+        retrieved_assessment = client.get(f"/r2/assessments/{assessment['id']}")
+        assert retrieved_assessment.status_code == 200, retrieved_assessment.text
+
+        # A second account must not be able to read the first user's target role.
+        other = httpx.Client(base_url=BASE_URL, timeout=20)
+        try:
+            other_registration = other.post(
+                "/auth/register",
+                json={
+                    "username": "ci_r2_other_user",
+                    "email": "ci-r2-other@example.com",
+                    "password": PASSWORD,
+                },
+            )
+            assert other_registration.status_code == 201, other_registration.text
+            forbidden_role = other.get(f"/r2/target-roles/{role_id}")
+            assert forbidden_role.status_code == 404, forbidden_role.text
+        finally:
+            other.close()
 
         # A later resume must create new evidence without overwriting confirmed user data.
         second_resume = upload_resume(
